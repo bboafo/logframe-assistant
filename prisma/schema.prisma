@@ -1,0 +1,83 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id                 String   @id @default(uuid())
+  email              String   @unique
+  name               String?
+  org_name           String?
+  org_type           String?
+  plan               String   @default("free")
+  stripe_customer_id String?  @unique
+  created_at         DateTime @default(now())
+
+  projects Project[]
+}
+
+model Project {
+  id      String @id @default(uuid())
+  user_id String
+  user    User   @relation(fields: [user_id], references: [id])
+
+  title        String
+  sector       String
+  donor_format String
+  root_cause   String
+  status       String @default("draft")
+
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  logframes  Logframe[]
+  indicators Indicator[]
+}
+
+model Logframe {
+  id         String  @id @default(uuid())
+  project_id String
+  project    Project @relation(fields: [project_id], references: [id])
+
+  version              Int         @default(1)
+  matrix_json          Json
+  donor_format_version String?
+  indicators           Indicator[]
+
+  generated_at DateTime @default(now())
+}
+
+model Indicator {
+  id                        String   @id @default(cuid())
+  logframe_id               String
+  logframe                  Logframe @relation(fields: [logframe_id], references: [id], onDelete: Cascade)
+  level                     String // e.g., 'goal', 'outcome', 'output', 'activity'
+  name                      String
+  unit_of_measure           String?
+  baseline                  String?
+  target                    String?
+  means_of_verification     String?
+  responsible_party         String?
+  data_collection_frequency String?
+
+  actuals   IndicatorActual[]
+  Project   Project?          @relation(fields: [projectId], references: [id])
+  projectId String?
+}
+
+model IndicatorActual {
+  id           String    @id @default(cuid())
+  indicator_id String
+  indicator    Indicator @relation(fields: [indicator_id], references: [id], onDelete: Cascade)
+  period_label String // e.g., 'Q1-2025'
+  actual_value Float? // Numeric for RAG calculations
+  data_source  String?
+  entered_by   String?
+  entered_at   DateTime  @default(now())
+  notes        String?
+}
