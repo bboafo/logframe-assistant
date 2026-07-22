@@ -6,6 +6,8 @@ import { ArrowLeft, Building2, CheckCircle, FileText, Target } from 'lucide-reac
 import ExportMenu from './ExportMenu';
 import ImportIndicatorsButton from './ImportIndicatorsButton';
 
+export const dynamic = 'force-dynamic';
+
 export default async function ProjectDetailPage({ params }: { params: Promise<{ id: string }> }) {
   // Await the params to extract the ID safely
   const { id } = await params;
