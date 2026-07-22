@@ -50,6 +50,7 @@ export async function POST(
 
       indicatorsList.forEach((indicatorText) => {
         indicatorsData.push({
+          projectId: projectId, // ✨ THIS IS THE FIX
           logframe_id: logframe.id,
           level: level,
           name: indicatorText,
