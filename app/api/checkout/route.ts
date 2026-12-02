@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { createClient } from '@/utils/supabase/server';
+import { activeStripePriceId, getSiteSettings } from '@/lib/settings';
 
 // Initialize the Stripe server SDK
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
       mode: 'subscription', // Change to 'payment' if it was a one-time fee
       line_items: [
         {
-          price: process.env.STRIPE_PRO_PRICE_ID,
+          price: activeStripePriceId(await getSiteSettings()),
           quantity: 1,
         },
       ],

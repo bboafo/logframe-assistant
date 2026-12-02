@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import Link from "next/link";
-import { Users, FileText, Activity, BarChart3, Sparkles, ArrowLeft } from "lucide-react";
+import { Users, FileText, Activity, BarChart3, Sparkles, ArrowLeft, SlidersHorizontal } from "lucide-react";
 import { prisma } from "@/lib/prisma"; 
 
 export const dynamic = 'force-dynamic';
@@ -52,9 +52,18 @@ export default async function SuperAdminDashboard() {
             </h1>
             <p className="text-slate-400 mt-2">Welcome back, Admin. Here is your live platform data.</p>
           </div>
-          <div className="flex items-center gap-2 bg-slate-800 px-4 py-2 rounded-lg border border-slate-700 text-sm font-medium">
-            <Activity className="w-4 h-4 text-emerald-400" />
-            System Online
+          <div className="flex items-center gap-3">
+            <Link
+              href="/admin/settings"
+              className="flex items-center gap-2 bg-blue-600 hover:bg-blue-500 px-4 py-2 rounded-lg text-sm font-bold transition-colors"
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+              Site settings
+            </Link>
+            <div className="flex items-center gap-2 bg-slate-800 px-4 py-2 rounded-lg border border-slate-700 text-sm font-medium">
+              <Activity className="w-4 h-4 text-emerald-400" />
+              System Online
+            </div>
           </div>
         </div>
 

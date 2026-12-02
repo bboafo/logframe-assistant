@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import { FileText, PlusCircle, LogOut, ArrowRight } from 'lucide-react';
 import UpgradeButton from './UpgradeButton';
+import { formatPrice, getSiteSettings } from '@/lib/settings';
 
 export default async function DashboardPage() {
   // 1. Verify the user's session via Supabase
@@ -32,7 +33,10 @@ export default async function DashboardPage() {
       },
     });
   }
-  const hasReachedLimit = !isPro && projects.length >= 1;
+  const settings = await getSiteSettings();
+  const priceLabel = formatPrice(settings.proPriceCents);
+  const freeLimit = settings.freeProjectLimit;
+  const hasReachedLimit = !isPro && projects.length >= freeLimit;
   const handleUpgrade = async () => {
     try {
       const response = await fetch('/api/checkout', {
@@ -62,7 +66,7 @@ export default async function DashboardPage() {
             ✨ Pro Member
           </div>
         ) : (
-          <UpgradeButton />
+          <UpgradeButton priceLabel={priceLabel} />
         )}
         <div className="flex items-center gap-4">
           <span className="text-sm text-slate-500">{user.email}</span>
@@ -84,10 +88,10 @@ export default async function DashboardPage() {
           {hasReachedLimit ? (
             <div className="flex items-center gap-4 bg-red-50 border border-red-200 px-4 py-2 rounded-lg">
               <span className="text-sm text-red-600 font-medium">
-                Free limit reached (1/1)
+                Free limit reached ({projects.length}/{freeLimit})
               </span>
               {/* We can reuse your exact upgrade button component right here! */}
-              <UpgradeButton />
+              <UpgradeButton priceLabel={priceLabel} />
             </div>
           ) : (
             <Link 

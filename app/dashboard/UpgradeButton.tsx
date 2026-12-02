@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 
-export default function UpgradeButton() {
+export default function UpgradeButton({ priceLabel }: { priceLabel: string }) {
   const [isLoading, setIsLoading] = useState(false);
 
   const handleUpgrade = async () => {
@@ -36,7 +36,7 @@ export default function UpgradeButton() {
           : 'bg-purple-600 hover:bg-purple-700 text-white'
       }`}
     >
-      {isLoading ? 'Loading...' : '🌟 Upgrade to Pro ($10/mo)'}
+      {isLoading ? 'Loading...' : `🌟 Upgrade to Pro (${priceLabel}/mo)`}
     </button>
   );
 }

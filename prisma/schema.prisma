@@ -81,3 +81,18 @@ model IndicatorActual {
   entered_at   DateTime  @default(now())
   notes        String?
 }
+
+// Site-wide settings editable from /admin/settings. Always a single row with id "default".
+model SiteSettings {
+  id                   String   @id @default("default")
+  pro_price_cents      Int      @default(1000)
+  stripe_price_id      String?
+  free_project_limit   Int      @default(1)
+  contact_email        String   @default("ajibike@northspark.org")
+  site_title           String   @default("Logframe Logic Assistant")
+  site_subtitle        String   @default("Full Matrix Generator")
+  announcement_enabled Boolean  @default(false)
+  announcement_text    String   @default("")
+  updated_by           String?
+  updated_at           DateTime @updatedAt
+}

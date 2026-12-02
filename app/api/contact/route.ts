@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
+import { getSiteSettings } from '@/lib/settings';
 
 export async function POST(req: Request) {
   try {
@@ -23,7 +24,7 @@ export async function POST(req: Request) {
 
     const mailOptions = {
       from: `"Northspark Contact Form" <${process.env.SMTP_USER}>`,
-      to: 'ajibike@northspark.org',
+      to: (await getSiteSettings()).contactEmail,
       replyTo: email,
       subject: `[Northspark Contact] ${subject} - ${name}`,
       text: `New message from Northspark contact form:\n\nName: ${name}\nEmail: ${email}\nCategory: ${subject}\n\nMessage:\n${message}`,

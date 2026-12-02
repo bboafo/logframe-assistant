@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { createClient } from '@/utils/supabase/server'; 
+import { createClient } from '@/utils/supabase/server';
+import { getSiteSettings } from '@/lib/settings';
 
 export async function POST(request: Request) {
   try {
@@ -33,7 +34,8 @@ export async function POST(request: Request) {
       where: { user_id: dbUser.id }
     });
 
-    if (dbUser.plan !== 'pro' && projectCount >= 1) {
+    const { freeProjectLimit } = await getSiteSettings();
+    if (dbUser.plan !== 'pro' && projectCount >= freeProjectLimit) {
       return NextResponse.json(
         { success: false, error: "Free tier limit reached. Please upgrade to Pro." }, 
         { status: 403 }

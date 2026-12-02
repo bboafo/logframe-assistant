@@ -2,6 +2,8 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@/utils/supabase/server';
 import Link from 'next/link';
 import { LayoutDashboard, PlusCircle, Settings, ShieldAlert } from 'lucide-react';
+import { getSiteSettings, isAdminEmail } from '@/lib/settings';
+import AnnouncementBanner from '../AnnouncementBanner';
 
 export default async function DashboardLayout({
   children,
@@ -19,9 +21,12 @@ export default async function DashboardLayout({
     redirect('/signup?message=Please create an account to access the Logframe Generator.');
   }
 
+  const settings = await getSiteSettings();
+
   // 4. If they ARE logged in, render the layout with navigation
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
+      <AnnouncementBanner enabled={settings.announcementEnabled} text={settings.announcementText} />
       
       {/* ✨ TOP NAVIGATION BAR */}
       <nav className="bg-white border-b border-slate-200 sticky top-0 z-10 shadow-sm">
@@ -68,7 +73,7 @@ export default async function DashboardLayout({
 </Link>
               {/* ✨ SECRET ADMIN BUTTON: Only renders if the user email matches your .env file */}
               {/* Convert the env string to an array and check for a match */}
-  {user.email && (process.env.ADMIN_EMAILS?.split(',') || []).includes(user.email) && (
+  {isAdminEmail(user.email) && (
                 <div className="pl-4 ml-2 border-l border-slate-200">
                   <Link 
                     href="/admin" 
