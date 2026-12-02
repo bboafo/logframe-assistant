@@ -36,7 +36,7 @@ export default function UpgradeButton() {
           : 'bg-purple-600 hover:bg-purple-700 text-white'
       }`}
     >
-      {isLoading ? 'Loading...' : '🌟 Upgrade to Pro ($29/mo)'}
+      {isLoading ? 'Loading...' : '🌟 Upgrade to Pro ($10/mo)'}
     </button>
   );
 }
