@@ -67,9 +67,10 @@ export async function saveSiteSettings(_prev: SaveState, formData: FormData): Pr
         nickname: `Pro ${priceCents / 100} USD/month (set from admin)`,
       });
       stripePriceId = created.id;
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Stripe price update failed:', error);
-      return { ok: false, message: `Stripe would not accept the new price: ${error?.message ?? 'unknown error'}` };
+      const reason = error instanceof Error ? error.message : 'unknown error';
+      return { ok: false, message: `Stripe would not accept the new price: ${reason}` };
     }
   }
 
