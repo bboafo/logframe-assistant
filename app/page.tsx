@@ -2,12 +2,12 @@
 
 import { createClient } from '@/utils/supabase/client';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import React, { useState, useRef, useEffect } from 'react';
 import { CheckCircle, Loader2, ArrowDown, FileSpreadsheet, FileText, Sparkles, UploadCloud, Type, Building2 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { GoogleGenerativeAI } from '@google/generative-ai';
 
 // Define the shape of our matrix data
 type LogframeRow = {
@@ -27,6 +27,8 @@ type LogframeMatrix = {
 const emptyRow: LogframeRow = { description: '', indicators: '', verification: '', assumptions: '' };
 
 export default function LogframeAssistant() {
+  const router = useRouter();
+
   // --- AUTH STATE ---
   const [user, setUser] = useState<any>(null);
   const supabase = createClient();
@@ -42,6 +44,7 @@ export default function LogframeAssistant() {
   // --- STATE MANAGEMENT ---
   const [inputMethod, setInputMethod] = useState<'manual' | 'upload'>('manual');
   const [file, setFile] = useState<File | null>(null);
+  const [fileData, setFileData] = useState<{base64: string, mimeType: string} | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [problem, setProblem] = useState('');
@@ -49,7 +52,6 @@ export default function LogframeAssistant() {
   const [targetGroup, setTargetGroup] = useState('');
   const [donor, setDonor] = useState('General NGO');
   
-  // The new 16-cell matrix state
   const [matrix, setMatrix] = useState<LogframeMatrix>({
     goal: { ...emptyRow },
     outcome: { ...emptyRow },
@@ -60,22 +62,25 @@ export default function LogframeAssistant() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [isDesignComplete, setIsDesignComplete] = useState(false);
 
-  // --- HELPER: CONVERT FILE FOR GEMINI ---
-  const fileToGenerativePart = async (file: File) => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const base64Data = (reader.result as string).split(',')[1];
-        resolve({
-          inlineData: { data: base64Data, mimeType: file.type }
-        });
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
-  };
+  // Restore saved draft if they just came back from signing up
+  useEffect(() => {
+    const draft = sessionStorage.getItem('northspark_home_draft');
+    if (draft) {
+      try {
+        const parsed = JSON.parse(draft);
+        if (parsed.problem) setProblem(parsed.problem);
+        if (parsed.rootCause) setRootCause(parsed.rootCause);
+        if (parsed.targetGroup) setTargetGroup(parsed.targetGroup);
+        if (parsed.donor) setDonor(parsed.donor);
+        if (parsed.inputMethod) setInputMethod(parsed.inputMethod);
+        if (parsed.fileData) setFileData(parsed.fileData);
+        sessionStorage.removeItem('northspark_home_draft');
+      } catch (e) {
+        console.error("Failed to restore draft:", e);
+      }
+    }
+  }, []);
 
-  // --- MATRIX UPDATE HANDLER ---
   const handleMatrixChange = (level: keyof LogframeMatrix, field: keyof LogframeRow, value: string) => {
     setMatrix(prev => ({
       ...prev,
@@ -86,14 +91,21 @@ export default function LogframeAssistant() {
     }));
   };
 
-  // --- REAL AI GENERATION LOGIC ---
+  // --- SECURE BACKEND GENERATION LOGIC ---
   const handleGenerateLogframe = async () => {
+    if (!user) {
+      const draft = { problem, rootCause, targetGroup, donor, inputMethod, fileData };
+      sessionStorage.setItem('northspark_home_draft', JSON.stringify(draft));
+      router.push('/signup?message=Great start! Create a free account to generate and save your Logframe.');
+      return; 
+    }
+
     if (inputMethod === 'manual' && (!problem || !rootCause || !targetGroup)) {
       alert("Please define the Problem, Root Cause, and Target Group first.");
       return;
     }
-    if (inputMethod === 'upload' && !file) {
-      alert("Please upload a Concept Note first.");
+    if (inputMethod === 'upload' && (!file || !fileData)) {
+      alert("Please upload a valid Concept Note first.");
       return;
     }
     
@@ -101,91 +113,45 @@ export default function LogframeAssistant() {
     setIsDesignComplete(false);
 
     try {
-      const apiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY;
-      if (!apiKey) throw new Error("API key is missing!");
-      
-      const genAI = new GoogleGenerativeAI(apiKey);
-      const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-
-      const baseInstructions = `
-        Act as an expert Grant Writer and M&E Specialist for ${donor}.
-        Build a complete 4x4 Logical Framework Matrix.
-        Ensure you strictly use ${donor} terminology. The tone must be formal, measurable, and objective.
-        For every level (Goal, Outcome, Outputs, Activities), you MUST provide the Description, Indicators, Means of Verification, and Risks/Assumptions.
-      `;
-
-      const jsonFormat = `
-        Respond ONLY with a JSON object exactly like this, with no markdown:
-        {
-          "problem": "Extracted or provided problem",
-          "rootCause": "Extracted or provided root cause",
-          "targetGroup": "Extracted or provided target group",
-          "goal": { "description": "...", "indicators": "...", "verification": "...", "assumptions": "..." },
-          "outcome": { "description": "...", "indicators": "...", "verification": "...", "assumptions": "..." },
-          "outputs": { "description": "...", "indicators": "...", "verification": "...", "assumptions": "..." },
-          "activities": { "description": "...", "indicators": "...", "verification": "...", "assumptions": "..." }
-        }
-      `;
-
-      let promptText = "";
-      let promptArgs: any[] = [];
-
-      if (inputMethod === 'manual') {
-        promptText = `
-          ${baseInstructions}
-          Context: Problem: ${problem} | Root Cause: ${rootCause} | Target Group: ${targetGroup}
-          ${jsonFormat}
-        `;
-        promptArgs = [promptText];
-      } else if (inputMethod === 'upload' && file) {
-        const filePart = await fileToGenerativePart(file);
-        promptText = `
-          ${baseInstructions}
-          Read the attached document. Identify the core problem, primary root cause, and target group, then build the matrix.
-          ${jsonFormat}
-        `;
-        promptArgs = [filePart, promptText];
-      }
-
-      const result = await model.generateContent(promptArgs);
-      const rawText = result.response.text();
-      
-      const cleanText = rawText.replace(/```json/g, '').replace(/```/g, '').trim();
-      const aiData = JSON.parse(cleanText);
-
-      if (inputMethod === 'upload') {
-        setProblem(aiData.problem || problem);
-        setRootCause(aiData.rootCause || rootCause);
-        setTargetGroup(aiData.targetGroup || targetGroup);
-      }
-      
-      const newMatrix = {
-        goal: aiData.goal || emptyRow,
-        outcome: aiData.outcome || emptyRow,
-        outputs: aiData.outputs || emptyRow,
-        activities: aiData.activities || emptyRow
+      const payload = {
+        title: targetGroup ? `Project for ${targetGroup}` : "Untitled Project",
+        sector: "General M&E",
+        donorFormat: donor,
+        rootCause: rootCause || "Not specified",
+        notes: inputMethod === 'manual' ? `Primary Problem: ${problem}\nTarget Group: ${targetGroup}` : "",
+        fileBase64: inputMethod === 'upload' ? fileData?.base64 : null,
+        fileMimeType: inputMethod === 'upload' ? fileData?.mimeType : null,
       };
 
-      setMatrix(newMatrix);
+      const response = await fetch('/api/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      
+      const data = await response.json();
+      
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to generate logframe from AI.");
+      }
+
+      setMatrix({
+        goal: data.matrixJson.goal || emptyRow,
+        outcome: data.matrixJson.outcome || emptyRow,
+        outputs: data.matrixJson.outputs || emptyRow,
+        activities: data.matrixJson.activities || emptyRow
+      });
+      
       setIsDesignComplete(true);
       
-      // Note: Auto-save was removed from here. The user must click the "Save" button to save it.
-
     } catch (error: any) {
-      console.error("AI Error:", error);
-      if (error.message && error.message.includes("429")) {
-        alert("Whoops! We've hit the AI speed limit. Please wait about 60 seconds and try again.");
-      } else if (error.message && error.message.includes("503")) {
-        alert("Google's AI servers are currently busy. Please wait a minute and try again.");
-      } else {
-        alert("There was an error generating the matrix. Check your API key or file format.");
-      }
+      console.error("API Error:", error);
+      alert(error.message || "There was an error generating the matrix. Please try again.");
     } finally {
       setIsGenerating(false);
     }
   };
 
-  // --- SAVE TO DATABASE FUNCTION ---
   const saveToDashboard = async () => {
     if (!user) {
       alert("Great matrix! Please log in or create a free account to save it to your dashboard.");
@@ -219,7 +185,6 @@ export default function LogframeAssistant() {
     }
   };
 
-  // --- EXPORT FUNCTIONS ---
   const exportToExcel = () => {
     const data = [
       ["Level", "Project Summary / Description", "Indicators", "Means of Verification", "Risks / Assumptions"],
@@ -272,20 +237,22 @@ export default function LogframeAssistant() {
       console.error('PDF Export Error:', error);
       alert('Failed to generate PDF.');
     }
-};
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const selectedFile = e.target.files[0];
-      if (selectedFile.type === 'application/pdf' || selectedFile.type === 'text/plain') {
-        setFile(selectedFile);
-      } else {
-        alert("Please upload a PDF or TXT file.");
-      }
+      setFile(selectedFile);
+
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const base64Data = (reader.result as string).split(',')[1];
+        setFileData({ base64: base64Data, mimeType: selectedFile.type });
+      };
+      reader.readAsDataURL(selectedFile);
     }
   };
 
-  // --- UI COMPONENTS ---
   const renderTableRow = (level: keyof LogframeMatrix, label: string) => (
     <tr className="border-b hover:bg-slate-50 transition-colors">
       <td className="p-4 align-top border-r bg-blue-50/30 text-blue-900 font-bold uppercase text-sm tracking-wider w-32">
@@ -323,10 +290,10 @@ export default function LogframeAssistant() {
   );
 
   return (
-    <div className="min-h-screen bg-gray-100 p-4 md:p-8 font-sans pb-32">
+    <div className="min-h-screen bg-gray-100 p-4 md:p-8 font-sans pb-16">
       <div className="max-w-7xl mx-auto space-y-8">
         
-        {/* HEADER WITH AUTH */}
+        {/* Sticky Top Navigation Bar */}
         <div className="bg-slate-900 rounded-xl p-6 text-white shadow-lg sticky top-0 z-50 flex flex-col md:flex-row justify-between items-center gap-4">
           <div>
             <h1 className="text-2xl font-bold">Logframe Logic Assistant</h1>
@@ -347,7 +314,14 @@ export default function LogframeAssistant() {
               </select>
             </div>
             
-            {/* NEW: Dynamic Login/Dashboard Button */}
+            {/* Contact Us Header Link */}
+            <Link 
+              href="/contact" 
+              className="text-slate-300 text-sm font-semibold hover:text-white transition-colors"
+            >
+              Contact
+            </Link>
+
             {user ? (
               <Link href="/dashboard" className="text-blue-400 text-sm font-bold hover:text-blue-300 transition-colors">
                 Dashboard &rarr;
@@ -360,7 +334,7 @@ export default function LogframeAssistant() {
           </div>
         </div>
 
-        {/* INPUT SECTION */}
+        {/* Project Context Form */}
         <div className="bg-white rounded-xl shadow-md p-6 md:p-8 border-t-4 border-blue-600">
           <h2 className="text-xl font-bold text-gray-800 mb-6">Provide Project Context</h2>
           
@@ -391,7 +365,7 @@ export default function LogframeAssistant() {
               </>
             ) : (
               <div className={`border-2 border-dashed rounded-lg p-8 text-center transition-colors ${file ? 'border-green-500 bg-green-50' : 'border-gray-300 hover:border-blue-500 bg-gray-50'}`}>
-                <input type="file" ref={fileInputRef} onChange={handleFileChange} accept=".pdf,.txt" className="hidden" />
+                <input type="file" ref={fileInputRef} onChange={handleFileChange} accept=".pdf,.txt,.csv,.md" className="hidden" />
                 <UploadCloud className={`mx-auto h-10 w-10 mb-3 ${file ? 'text-green-500' : 'text-gray-400'}`} />
                 {file ? (
                   <div>
@@ -414,7 +388,7 @@ export default function LogframeAssistant() {
           </div>
         </div>
 
-        {/* MATRIX SECTION */}
+        {/* Results Matrix Section */}
         {isDesignComplete && (
           <div className="space-y-6 animate-in fade-in duration-700">
             <div className="flex justify-center -my-2 relative z-0"><ArrowDown className="text-gray-400 w-8 h-8" /></div>
@@ -441,14 +415,12 @@ export default function LogframeAssistant() {
               </div>
             </div>
 
-            {/* EXPORT PANEL WITH SAVE BUTTON */}
             <div className="bg-slate-100 border border-slate-300 rounded-xl p-6 flex flex-col md:flex-row justify-between items-center shadow-inner mt-4 gap-4">
               <div className="flex items-center text-slate-700">
                 <CheckCircle className="text-green-600 w-6 h-6 mr-2" />
                 <span className="font-bold">Matrix generated. You can edit the cells directly before exporting.</span>
               </div>
               <div className="flex space-x-3 w-full md:w-auto">
-                 {/* NEW: Save to Dashboard Button */}
                  <button onClick={saveToDashboard} className="flex-1 md:flex-none flex items-center justify-center bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-bold shadow transition-colors text-sm"><UploadCloud className="mr-2 w-4 h-4" /> Save</button>
                  <button onClick={exportToExcel} className="flex-1 md:flex-none flex items-center justify-center bg-emerald-700 hover:bg-emerald-800 text-white px-6 py-2 rounded-lg font-bold shadow transition-colors text-sm"><FileSpreadsheet className="mr-2 w-4 h-4" /> Excel</button>
                  <button onClick={exportToPDF} className="flex-1 md:flex-none flex items-center justify-center bg-slate-700 hover:bg-slate-800 text-white px-6 py-2 rounded-lg font-bold shadow transition-colors text-sm"><FileText className="mr-2 w-4 h-4" /> PDF</button>
@@ -456,6 +428,26 @@ export default function LogframeAssistant() {
             </div>
           </div>
         )}
+
+        {/* Footer */}
+        <footer className="border-t border-slate-300/80 pt-8 mt-16 flex flex-col sm:flex-row justify-between items-center gap-4 text-sm text-slate-600">
+          <p>© {new Date().getFullYear()} Northspark. All rights reserved.</p>
+          <div className="flex items-center gap-6">
+            <Link href="/contact" className="hover:text-slate-900 transition-colors font-medium">
+              Contact Us
+            </Link>
+            {user ? (
+              <Link href="/dashboard" className="hover:text-slate-900 transition-colors">
+                Dashboard
+              </Link>
+            ) : (
+              <Link href="/login" className="hover:text-slate-900 transition-colors">
+                Sign In
+              </Link>
+            )}
+          </div>
+        </footer>
+
       </div>
     </div>
   );

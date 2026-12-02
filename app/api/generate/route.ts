@@ -1,20 +1,32 @@
 import { NextResponse } from 'next/server';
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { createClient } from '@/utils/supabase/server'; 
+
+export const maxDuration = 60; 
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
 
 export async function POST(request: Request) {
   try {
-    // ✨ NEW: Destructure `notes` from the request body
-    const { title, sector, donorFormat, rootCause, notes } = await request.json();
+    const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
 
-    if (!title || !sector) {
+    if (authError || !user) {
+      return NextResponse.json(
+        { error: 'Unauthorized. You must create an account to generate a logframe.' },
+        { status: 401 }
+      );
+    }
+
+    const { title, sector, donorFormat, rootCause, notes, fileBase64, fileMimeType } = await request.json();
+
+    if (!title) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
 
-    const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
+    // ✨ USING THE CORRECT MODEL: gemini-2.5-flash
+    const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
 
-    // ✨ NEW: Conditionally add the notes block to the prompt if provided
     const notesBlock = notes && notes.trim() !== "" 
       ? `\nADDITIONAL PROJECT NOTES / CONTEXT PROVIDED BY USER:\n"""\n${notes}\n"""\nPlease integrate the specific details, constraints, and ideas from these notes into the Logframe where appropriate.\n` 
       : "";
@@ -28,6 +40,7 @@ export async function POST(request: Request) {
       Root Cause Addressed: ${rootCause}
       Target Donor/Format: ${donorFormat}
       ${notesBlock}
+      ${fileBase64 ? "Also review the attached document to extract the core problem, root cause, and context." : ""}
 
       You must output ONLY valid JSON. The JSON must exactly match the following structure. 
       Do not include markdown blocks, just the raw JSON object.
@@ -60,8 +73,41 @@ export async function POST(request: Request) {
       }
     `;
 
+    const parts: any[] = [{ text: prompt }];
+    
+    // ✨ THE INDESTRUCTIBLE SANITIZER ✨
+    if (fileBase64) {
+      // 1. Strip the data URI prefix if the browser accidentally left it in
+      let pureBase64 = fileBase64.replace(/^data:.*,/, '');
+      
+      // 2. Convert URL-safe Base64 to standard Base64
+      pureBase64 = pureBase64.replace(/-/g, '+').replace(/_/g, '/');
+      
+      // 3. Destroy EVERY character that isn't valid in a Base64 string
+      pureBase64 = pureBase64.replace(/[^A-Za-z0-9+/]/g, '');
+      
+      // 4. Calculate and enforce perfectly even padding at the end of the string
+      const pad = pureBase64.length % 4;
+      if (pad !== 0) {
+        pureBase64 += '='.repeat(4 - pad);
+      }
+
+      // 5. Ensure the MIME type perfectly matches Google's strict regex requirements
+      let safeMimeType = fileMimeType || 'application/pdf';
+      if (!/^[-\w]+\/[-\w+.]+$/.test(safeMimeType)) {
+        safeMimeType = 'application/pdf';
+      }
+
+      // 6. Only attach it if there is actually data left after cleaning
+      if (pureBase64.length > 0) {
+        parts.push({
+          inlineData: { data: pureBase64, mimeType: safeMimeType }
+        });
+      }
+    }
+
     const result = await model.generateContent({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      contents: [{ role: 'user', parts: parts }],
       generationConfig: {
         responseMimeType: "application/json",
       }
@@ -73,9 +119,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: true, matrixJson });
     
   } catch (error: any) {
-    console.error('Gemini API Error:', error);
+    console.error('Gemini API Error Details:', error);
     return NextResponse.json(
-      { success: false, error: 'Failed to generate logframe' },
+      { success: false, error: error.message || 'Failed to generate logframe' },
       { status: 500 }
     );
   }
